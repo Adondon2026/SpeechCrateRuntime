@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>SpeechCrate 语音工作台</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M3 12h2.5l1.6-5.5 2.2 11 2-7.5 1.8 4.8 1.5-2.8H21"/>
+        </svg>
+      </span>
+      <div class="brand-text">
+        <h1>SpeechCrate 语音工作台</h1>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="功能导航">
+      <button class="tab active" id="tab-test" role="tab" type="button" data-tab="test" aria-controls="panel-test" aria-selected="true">测试</button>
+      <button class="tab" id="tab-voice" role="tab" type="button" data-tab="voice" aria-controls="panel-voice" aria-selected="false">音色转换</button>
+      <button class="tab" id="tab-hotwords" role="tab" type="button" data-tab="hotwords" aria-controls="panel-hotwords" aria-selected="false">热词</button>
+    </nav>
+
+    <div class="service-bar" aria-live="polite">
+      <button class="svc-pill" id="pillCore" type="button" data-state="wait" title="核心语音服务（ASR + TTS）">
+        <i class="dot"></i><span>核心 8766</span>
+      </button>
+      <button class="svc-pill" id="pillVoice" type="button" data-state="off" data-jump="voice" title="音色转换服务（按需启动）">
+        <i class="dot"></i><span>音色 8768</span>
+      </button>
+      <button class="svc-pill" id="pillHotwords" type="button" data-state="off" data-jump="hotwords" title="热词管理服务（按需启动）">
+        <i class="dot"></i><span>热词 8769</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="banner-alert" id="coreOfflineBanner" hidden>
+    <div>
+      <strong>核心语音服务（端口 8766）未连接</strong>
+      <p>ASR 识别与 TTS 合成依赖核心服务。请确认已通过根目录启动脚本运行核心服务，或点击右侧按钮重试连接。</p>
+    </div>
+    <button class="btn btn-secondary" id="retryCoreBtn" type="button">重新检测</button>
+  </div>
+
+  <!-- ==================== TAB 1: 测试（智能体回声/LLM 对话 + 分段测试） ==================== -->
+  <section class="panel" id="panel-test" data-tab="test" role="tabpanel" aria-labelledby="tab-test">
+    <section class="card agent-shell" aria-label="语音智能体测试">
+      <div class="agent-head">
+        <div class="agent-title">
+          <h2>语音回声与智能体对话</h2>
+          <p class="sub">默认回声测试（收到 + 原话），也可随时切换到已配置的本地或云端 LLM 接口。</p>
+        </div>
+        <div class="agent-actions">
+          <div class="engine-picker">
+            <label class="sr-only" for="engineSelect">回复引擎</label>
+            <select class="select" id="engineSelect"></select>
+          </div>
+          <button class="btn btn-secondary" id="openLlmSettings" type="button">模型设置</button>
+          <button class="btn btn-ghost" id="clearChatBtn" type="button">清空对话</button>
+        </div>
+      </div>
+
+      <div class="pref-bar" aria-label="实时语音参数">
+        <div class="pref-item">
+          <label for="prefVoice">音色</label>
+          <select class="select select-sm" id="prefVoice">
+            <option value="">Matcha 原声</option>
+          </select>
+        </div>
+        <div class="pref-item">
+          <label for="prefSpeed">语速</label>
+          <select class="select select-sm" id="prefSpeed">
+            <option value="0.75">0.75×</option>
+            <option value="0.85">0.85×</option>
+            <option value="1">1.00×</option>
+            <option value="1.15">1.15×</option>
+            <option value="1.25">1.25×</option>
+          </select>
+        </div>
+        <div class="pref-item">
+          <label for="prefNorm">归一化</label>
+          <select class="select select-sm" id="prefNorm">
+            <option value="default">默认</option>
+            <option value="maritime">船海术语</option>
+          </select>
+        </div>
+        <div class="pref-item">
+          <label for="prefPreprocess">预处理</label>
+          <select class="select select-sm" id="prefPreprocess">
+            <option value="full">清洗+停顿</option>
+            <option value="clean_only">仅清洗</option>
+            <option value="off">关闭</option>
+          </select>
+        </div>
+        <label class="check-pill">
+          <input type="checkbox" id="prefHotwords" checked>
+          <span>使用热词</span>
+        </label>
+        <label class="check-pill">
+          <input type="checkbox" id="prefAutoplay" checked>
+          <span>自动朗读</span>
+        </label>
+        <label class="check-pill">
+          <input type="checkbox" id="prefAutoStop" checked>
+          <span>说完自动停录</span>
+        </label>
+        <div class="pref-item pref-echo" id="echoTplWrap">
+          <label for="echoTplInput">回声模板</label>
+          <input class="input input-sm" id="echoTplInput" value="收到，{text}" maxlength="120" spellcheck="false">
+        </div>
+      </div>
+
+      <div class="pipeline-strip" id="pipelineStrip" hidden>
+        <ol class="pipe-steps" id="pipeSteps">
+          <li data-step="rec" data-s="idle"><i></i><span>录音</span><b data-val>—</b></li>
+          <li data-step="asr" data-s="idle"><i></i><span>识别</span><b data-val>—</b></li>
+          <li data-step="reply" data-s="idle"><i></i><span>回复</span><b data-val>—</b></li>
+          <li data-step="tts" data-s="idle"><i></i><span>合成</span><b data-val>—</b></li>
+          <li data-step="play" data-s="idle"><i></i><span>播放</span><b data-val>—</b></li>
+        </ol>
+      </div>
+
+      <div class="chat-feed" id="chatFeed" role="log" aria-live="polite">
+        <div class="chat-empty" id="chatEmpty">
+          <div class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <rect x="9" y="3" width="6" height="11" rx="3"/>
+              <path d="M5 11a7 7 0 0 0 14 0"/>
+              <path d="M12 18v3"/>
+              <path d="M8.5 21h7"/>
+            </svg>
+          </div>
+          <h3>点击下方话筒说一句话，或直接输入文本</h3>
+          <p>系统将依次完成语音识别、回声或 LLM 回复、语音合成并自动播报，全链路耗时一目了然。</p>
+          <div class="quick-prompts" id="quickPrompts">
+            <button class="chip-btn" type="button" data-prompt="这里是重庆港，航向083度，航速3.5节，VHF 16频道守听正常。">船海指令播报示例</button>
+            <button class="chip-btn" type="button" data-prompt="AIS system ready，当前船舶靠泊黄骅港二号泊位。">中英混读测试</button>
+            <button class="chip-btn" type="button" data-prompt="请用一句话简要汇报当前航行状态。">智能体口语问答</button>
+          </div>
+        </div>
+        <div class="chat-messages" id="chatMessages"></div>
+      </div>
+
+      <div class="composer">
+        <div class="rec-live" id="chatRecLive" hidden>
+          <span class="rec-dot"></span>
+          <canvas class="live-wave" id="chatWaveCanvas"></canvas>
+          <span class="rec-clock" id="chatRecClock">00:00.0</span>
+          <span class="rec-tip" id="chatRecTip">正在录音，说完停顿自动发送</span>
+        </div>
+
+        <div class="composer-row">
+          <button class="mic-fab" id="chatMicBtn" type="button" data-state="idle" aria-label="点击开始录音">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <rect x="9" y="3" width="6" height="11" rx="3"/>
+              <path d="M5 11a7 7 0 0 0 14 0"/>
+              <path d="M12 18v3"/>
+              <path d="M8.5 21h7"/>
+            </svg>
+          </button>
+
+          <textarea class="composer-input" id="chatInput" rows="1" maxlength="1600" placeholder="输入文字发送，或点击左侧话筒语音对话（Enter 发送，Shift+Enter 换行）"></textarea>
+
+          <button class="btn btn-secondary btn-icon" id="chatUploadBtn" type="button" title="上传音频作为语音消息">
+            上传音频
+          </button>
+          <input type="file" id="chatAudioFile" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac" hidden>
+
+          <button class="btn btn-primary" id="chatSendBtn" type="button">发送</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 详细分段测试 -->
+    <section class="section-block" aria-label="详细分段测试">
+      <div class="section-head">
+        <div>
+          <h2>详细分段测试</h2>
+          <p class="sub">单独排查 ASR 语音识别与 TTS 语音合成的准确率、热词偏置对照、语速与船海归一化效果。</p>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <!-- ASR 分段测试 -->
+        <article class="card diag-card">
+          <div class="card-head">
+            <h3>语音识别（ASR）测试</h3>
+            <div class="seg" id="asrDiagMode" role="group" aria-label="识别模式">
+              <button class="seg-btn" type="button" data-mode="default" aria-pressed="true">跟随默认</button>
+              <button class="seg-btn" type="button" data-mode="off" aria-pressed="false">原始识别</button>
+              <button class="seg-btn" type="button" data-mode="compare" aria-pressed="false">热词对照</button>
+            </div>
+          </div>
+
+          <div class="drop" id="dropAsr">
+            <div class="drop-main">
+              <p class="drop-title">拖入音频文件，或点击选择</p>
+              <p class="drop-sub">支持 WAV / MP3 / M4A / OGG，自动转为 16 kHz 单声道，不限时长</p>
+              <div class="drop-actions">
+                <button class="btn btn-secondary btn-sm" type="button" data-act="pick">选择文件</button>
+                <button class="btn btn-secondary btn-sm" type="button" data-act="rec">麦克风录音</button>
+              </div>
+            </div>
+            <div class="drop-rec" hidden>
+              <span class="rec-dot"></span>
+              <b data-role="timer">00:00.0</b>
+              <span>点击停止并载入</span>
+            </div>
+            <input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac" hidden>
+          </div>
+          <div id="hostAsrInput"></div>
+
+          <div class="action-row">
+            <button class="btn btn-primary" id="runAsrBtn" type="button" disabled>
+              <span class="spin" hidden></span><span data-role="label">开始识别</span>
+            </button>
+            <span class="meta-text" id="asrDiagMeta">载入音频后自动执行一次识别</span>
+          </div>
+
+          <div class="result-empty" id="asrResultEmpty">识别文本与推理耗时将显示在此处</div>
+          <div id="hostAsrResult" hidden></div>
+        </article>
+
+        <!-- TTS 分段测试 -->
+        <article class="card diag-card">
+          <div class="card-head">
+            <h3>语音合成（TTS）测试</h3>
+            <div class="action-row">
+              <button class="btn btn-ghost btn-sm" id="fillPrepSampleBtn" type="button">填入预处理例句</button>
+              <button class="btn btn-ghost btn-sm" id="fillTtsSampleBtn" type="button">填入船海示例</button>
+            </div>
+          </div>
+
+          <textarea class="textarea" id="ttsDiagText" rows="5" maxlength="1200" placeholder="输入要合成朗读的文本（支持中英混读；预处理后最多 400 字）"></textarea>
+          <div class="field-foot">
+            <span class="meta-text" id="ttsCharCount">0 / 400 字</span>
+            <span class="meta-text" id="ttsTargetHint">当前目标：Matcha 原声</span>
+          </div>
+
+          <div class="inline-fields">
+            <div class="field-inline">
+              <label for="ttsDiagPreprocess">预处理</label>
+              <select class="select select-sm" id="ttsDiagPreprocess">
+                <option value="full">清洗 + 停顿修复</option>
+                <option value="clean_only">仅内容清洗</option>
+                <option value="off">关闭（原始文本）</option>
+              </select>
+            </div>
+            <div class="field-inline">
+              <label for="ttsDiagNorm">归一化</label>
+              <select class="select select-sm" id="ttsDiagNorm">
+                <option value="default">默认</option>
+                <option value="maritime">船海术语</option>
+              </select>
+            </div>
+            <div class="field-inline">
+              <label for="ttsDiagSpeed">语速</label>
+              <select class="select select-sm" id="ttsDiagSpeed">
+                <option value="0.75">0.75×</option>
+                <option value="0.85">0.85×</option>
+                <option value="1">1.00×</option>
+                <option value="1.15">1.15×</option>
+                <option value="1.25">1.25×</option>
+              </select>
+            </div>
+            <div class="field-inline">
+              <label for="ttsDiagVoice">音色</label>
+              <select class="select select-sm" id="ttsDiagVoice">
+                <option value="">Matcha 原声</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="prep-preview" id="ttsPrepPreview" hidden>
+            <div class="prep-preview-head">
+              <strong>预处理输出预览</strong>
+              <span class="meta-text" id="ttsPrepMeta"></span>
+            </div>
+            <div class="prep-segments" id="ttsPrepSegments"></div>
+            <div class="metric-row" id="ttsPrepChanges"></div>
+          </div>
+
+          <div class="action-row">
+            <button class="btn btn-primary" id="runTtsBtn" type="button" disabled>
+              <span class="spin" hidden></span><span data-role="label">生成语音</span>
+            </button>
+            <span class="meta-text" id="ttsDiagMeta">与顶部语音参数自动同步</span>
+          </div>
+
+          <div class="result-empty" id="ttsResultEmpty">合成音频波形、耗时与下载入口将显示在此处</div>
+          <div id="hostTtsResult"></div>
+        </article>
+      </div>
+    </section>
+  </section>
+
+  <!-- ==================== TAB 2: 音色转换（独立服务 8768） ==================== -->
+  <section class="panel" id="panel-voice" data-tab="voice" role="tabpanel" aria-labelledby="tab-voice" hidden>
+    <div class="service-gate" id="voiceGate">
+      <div class="gate-card">
+        <div class="gate-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>
+          </svg>
+        </div>
+        <h2>需要启动音色转换服务</h2>
+        <p>音色提取与 OpenVoice V2 音色转换运行在独立服务进程（端口 8768），默认不随核心服务加载以节省内存。启动后即可管理音色库、进行音频换色，并在测试页启用自定义音色。</p>
+        <p class="gate-error" id="voiceGateError" hidden></p>
+        <button class="btn btn-primary btn-lg" id="startVoiceServiceBtn" type="button">
+          <span class="spin" hidden></span><span data-role="label">启动音色转换服务</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="voiceWorkbench" hidden>
+      <div class="svc-toolbar card">
+        <div class="svc-toolbar-info">
+          <span class="badge badge-ok">服务运行中</span>
+          <strong id="voiceServiceSummary">音色转换服务（端口 8768）</strong>
+        </div>
+        <div class="svc-toolbar-actions">
+          <button class="btn btn-secondary btn-sm" id="refreshVoicesBtn" type="button">刷新音色库</button>
+          <button class="btn btn-danger-ghost btn-sm" id="stopVoiceServiceBtn" type="button">停止服务</button>
+        </div>
+      </div>
+
+      <div class="voice-layout">
+        <aside class="card voice-rail" aria-label="音色库">
+          <div class="rail-head">
+            <h3>音色库</h3>
+            <span class="count-pill" id="voiceCount">0</span>
+          </div>
+          <ul class="voice-list" id="voiceList" role="listbox" aria-label="可选音色"></ul>
+          <p class="meta-text" id="voiceEmptyHint" hidden>还没有自定义音色，可在右侧上传参考独白提取。</p>
+        </aside>
+
+        <div class="voice-main">
+          <article class="card diag-card">
+            <div class="card-head">
+              <div>
+                <h3>音频换色</h3>
+                <p class="sub">保留源录音的话语与节奏，替换为左侧所选音色（不限时长，超长音频自动分段平滑处理）。</p>
+              </div>
+              <span class="meta-text" id="convertSelectedLabel">当前音色：未选择</span>
+            </div>
+
+            <div class="drop" id="dropConvertSrc">
+              <div class="drop-main">
+                <p class="drop-title">选择或拖入源音频</p>
+                <p class="drop-sub">支持 WAV / MP3 / M4A / OGG，自动转为 22.05 kHz 单声道</p>
+                <div class="drop-actions">
+                  <button class="btn btn-secondary btn-sm" type="button" data-act="pick">选择文件</button>
+                  <button class="btn btn-secondary btn-sm" type="button" data-act="rec">麦克风录音</button>
+                </div>
+              </div>
+              <div class="drop-rec" hidden>
+                <span class="rec-dot"></span>
+                <b data-role="timer">00:00.0</b>
+                <span>点击停止并载入</span>
+              </div>
+              <input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac" hidden>
+            </div>
+            <div id="hostConvertSrc"></div>
+
+            <div class="action-row">
+              <button class="btn btn-primary" id="runConvertBtn" type="button" disabled>
+                <span class="spin" hidden></span><span data-role="label">开始换色</span>
+              </button>
+              <span class="meta-text" id="convertMeta">先在左侧选择一个自定义音色并载入源音频</span>
+            </div>
+            <div id="hostConvertResult"></div>
+          </article>
+
+          <article class="card diag-card" id="extractCard">
+            <div class="card-head">
+              <div>
+                <h3>提取新音色</h3>
+                <p class="sub">上传 4–10 秒干净单人独白，提取 256 维音色向量并保存到 voices/&lt;id&gt;.npy。</p>
+              </div>
+            </div>
+
+            <div class="drop" id="dropExtractRef">
+              <div class="drop-main">
+                <p class="drop-title">选择或录制参考独白</p>
+                <p class="drop-sub">建议无背景噪音、单人清晰语音，不限时长（超长参考自动分段平均提取）</p>
+                <div class="drop-actions">
+                  <button class="btn btn-secondary btn-sm" type="button" data-act="pick">选择文件</button>
+                  <button class="btn btn-secondary btn-sm" type="button" data-act="rec">麦克风录音</button>
+                </div>
+              </div>
+              <div class="drop-rec" hidden>
+                <span class="rec-dot"></span>
+                <b data-role="timer">00:00.0</b>
+                <span>点击停止并载入</span>
+              </div>
+              <input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac" hidden>
+            </div>
+            <div id="hostExtractRef"></div>
+
+            <div class="form-row">
+              <label for="newVoiceId">音色 ID</label>
+              <input class="input" id="newVoiceId" maxlength="40" placeholder="例如 captain-wang（小写字母、数字、连字符或下划线）" autocomplete="off" spellcheck="false">
+              <p class="meta-text" id="newVoiceIdHint">1–40 位，以小写字母或数字开头，创建后不可同名覆盖</p>
+            </div>
+
+            <div class="action-row">
+              <button class="btn btn-primary" id="runExtractBtn" type="button" disabled>
+                <span class="spin" hidden></span><span data-role="label">提取并保存音色</span>
+              </button>
+              <span class="meta-text" id="extractMeta">生成约 1.1 KB 的 NPY 向量文件</span>
+            </div>
+            <div id="hostExtractResult"></div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: 热词（独立服务 8769） ==================== -->
+  <section class="panel" id="panel-hotwords" data-tab="hotwords" role="tabpanel" aria-labelledby="tab-hotwords" hidden>
+    <div class="service-gate" id="hotwordsGate">
+      <div class="gate-card">
+        <div class="gate-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M4 7h16M4 12h10M4 17h13"/>
+            <circle cx="18" cy="14" r="3"/>
+          </svg>
+        </div>
+        <h2>需要启动热词管理服务</h2>
+        <p>热词词库维护、分词校验与识别对照纠错运行在独立服务进程（端口 8769）。停止管理服务不影响核心语音服务（8766）继续使用已保存的热词配置。</p>
+        <p class="gate-error" id="hotwordsGateError" hidden></p>
+        <button class="btn btn-primary btn-lg" id="startHotwordsServiceBtn" type="button">
+          <span class="spin" hidden></span><span data-role="label">启动热词管理服务</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="hotwordsWorkbench" hidden>
+      <div class="svc-toolbar card">
+        <div class="svc-toolbar-info">
+          <span class="badge badge-ok">服务运行中</span>
+          <strong id="hotwordsServiceSummary">热词管理服务（端口 8769）</strong>
+        </div>
+        <div class="svc-toolbar-actions">
+          <label class="switch-pill">
+            <input type="checkbox" id="hwDefaultEnabled" disabled>
+            <span>核心服务默认启用热词</span>
+          </label>
+          <button class="btn btn-danger-ghost btn-sm" id="stopHotwordsServiceBtn" type="button">停止服务</button>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <article class="card diag-card">
+          <div class="card-head">
+            <h3>热词库</h3>
+            <span class="meta-text" id="hwWordCount">正在加载…</span>
+          </div>
+          <form class="add-term-form" id="hwAddForm">
+            <label class="sr-only" for="hwNewTerm">新增热词</label>
+            <input class="input" id="hwNewTerm" required maxlength="32" placeholder="输入术语，例如 重庆港 或 AIS">
+            <button class="btn btn-primary" type="submit">添加热词</button>
+          </form>
+          <p class="meta-text" id="hwTermsEmpty" hidden>还没有热词。可手动添加，或通过右侧语音对照纠错自动提取。</p>
+          <div class="table-wrap" id="hwTableWrap" hidden>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">热词</th>
+                  <th scope="col">状态</th>
+                  <th scope="col">权重</th>
+                  <th scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody id="hwTermsBody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card diag-card">
+          <div class="card-head">
+            <h3>语音对照测试与纠错</h3>
+            <button class="btn btn-secondary btn-sm" id="hwRetestBtn" type="button" disabled>再测同一段</button>
+          </div>
+          <div class="drop" id="dropHwTest">
+            <div class="drop-main">
+              <p class="drop-title">上传或录一段语音做热词前后对照</p>
+              <p class="drop-sub">支持 WAV / MP3 / M4A / OGG，自动转 16 kHz PCM16，不限时长</p>
+              <div class="drop-actions">
+                <button class="btn btn-secondary btn-sm" type="button" data-act="pick">选择文件</button>
+                <button class="btn btn-secondary btn-sm" type="button" data-act="rec">麦克风录音</button>
+              </div>
+            </div>
+            <div class="drop-rec" hidden>
+              <span class="rec-dot"></span>
+              <b data-role="timer">00:00.0</b>
+              <span>点击停止并识别</span>
+            </div>
+            <input type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac,.aac" hidden>
+          </div>
+          <div id="hostHwAudio"></div>
+
+          <p class="meta-text" id="hwTestMeta">识别完成后可并排对比原始识别与热词偏置效果。</p>
+
+          <div id="hwCompareBox" hidden>
+            <div class="compare-grid">
+              <div class="compare-pane">
+                <span class="compare-label">原始识别</span>
+                <p class="compare-text" id="hwBaselineText"></p>
+              </div>
+              <div class="compare-pane is-boosted">
+                <span class="compare-label">热词识别</span>
+                <p class="compare-text" id="hwBoostedText"></p>
+              </div>
+            </div>
+
+            <form class="correction-form" id="hwCorrectionForm">
+              <label for="hwCorrectedInput">人工修正（修改后自动提取候选热词）</label>
+              <textarea class="textarea" id="hwCorrectedInput" rows="3" maxlength="3000" required></textarea>
+              <div class="correction-row">
+                <input class="input" id="hwTermOverride" maxlength="32" placeholder="指定热词（可选，留空自动提取）">
+                <button class="btn btn-primary" id="hwSaveCorrectionBtn" type="submit">保存修正</button>
+              </div>
+            </form>
+          </div>
+        </article>
+      </div>
+
+      <section class="card diag-card" style="margin-top:20px">
+        <div class="card-head">
+          <h3>近期纠错记录</h3>
+        </div>
+        <p class="meta-text" id="hwHistoryEmpty" hidden>保存第一条人工修正后，前后对照将记录于此。</p>
+        <div class="history-list" id="hwHistoryList"></div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<!-- ==================== LLM 模型设置弹窗（对齐 Ship Agent 模型设置体验） ==================== -->
+<div class="modal-backdrop" id="llmModal" hidden>
+  <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="llmModalTitle">
+    <div class="modal-head">
+      <div>
+        <h2 id="llmModalTitle">模型设置</h2>
+        <p class="sub">填入各提供商的 API 密钥或添加自定义模型 API，配置与密钥将安全记忆在本机。</p>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="closeLlmModal" type="button">关闭</button>
+    </div>
+
+    <div class="modal-body">
+      <div class="llm-section">
+        <div class="llm-section-head">
+          <h3>已配置的模型提供商</h3>
+          <div class="action-row">
+            <button class="btn btn-secondary btn-sm" id="importShipAgentBtn" type="button">从 Ship Agent 同步</button>
+            <button class="btn btn-primary btn-sm" id="openAddProviderBtn" type="button">添加模型提供商</button>
+          </div>
+        </div>
+        <div class="provider-list" id="providerList"></div>
+        <p class="meta-text" id="providerEmptyHint" hidden>尚未配置任何 LLM 提供商。当前测试页默认使用「回声测试」模式，点击右上角可接入 DeepSeek、OpenAI、Ollama 等模型。</p>
+      </div>
+
+      <!-- 添加 / 编辑提供商卡片 -->
+      <div class="provider-editor card-inset" id="providerEditorBox" hidden></div>
+
+      <!-- 系统提示词配置 -->
+      <div class="llm-section">
+        <div class="llm-section-head">
+          <h3>语音智能体系统提示词</h3>
+          <button class="btn btn-ghost btn-sm" id="resetSysPromptBtn" type="button">恢复默认</button>
+        </div>
+        <textarea class="textarea" id="systemPromptInput" rows="3" maxlength="2000"></textarea>
+        <div class="action-row">
+          <button class="btn btn-secondary btn-sm" id="saveSysPromptBtn" type="button">保存提示词</button>
+          <span class="meta-text">仅在 LLM 智能体模式下生效，自动持久化至本机配置</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<!-- ==================== 复用音频卡模板 ==================== -->
+<template id="tplAudioCard">
+  <div class="audio-card">
+    <div class="ac-top">
+      <span class="ac-name"></span>
+      <span class="ac-spec"></span>
+      <span class="spacer"></span>
+      <a class="link-btn ac-dl" download hidden>下载 WAV</a>
+      <button class="link-btn ac-clear" type="button" hidden>移除</button>
+    </div>
+    <div class="ac-body">
+      <button class="play-btn" type="button" aria-label="播放">
+        <svg class="ico-play" viewBox="0 0 24 24" width="15" height="15"><path d="M8 5.5l11 6.5-11 6.5z" fill="currentColor"/></svg>
+        <svg class="ico-pause" viewBox="0 0 24 24" width="15" height="15" hidden><path d="M8 5h2.8v14H8zM13.2 5H16v14h-2.8z" fill="currentColor"/></svg>
+      </button>
+      <div class="wave-wrap"><canvas class="wave"></canvas></div>
+      <span class="ac-time">00:00.0 / 00:00.0</span>
+    </div>
+    <div class="ac-metrics" hidden></div>
+  </div>
+</template>
+
+<template id="tplTrimCard">
+  <div class="trim-card">
+    <div class="trim-head">
+      <div>
+        <strong class="trim-title">截取音频片段</strong>
+        <span class="trim-sub"></span>
+      </div>
+      <button class="link-btn trim-cancel" type="button">取消</button>
+    </div>
+    <div class="trim-wave">
+      <canvas class="trim-canvas"></canvas>
+      <div class="trim-window" tabindex="0" role="slider" aria-label="音频选区" aria-valuemin="0">
+        <span class="trim-grip l"></span>
+        <span class="trim-grip r"></span>
+      </div>
+    </div>
+    <div class="trim-axis"><span>00:00.0</span><span>00:00.0</span></div>
+    <div class="trim-foot">
+      <span class="trim-range"></span>
+      <span class="spacer"></span>
+      <button class="btn btn-secondary btn-sm trim-preview" type="button">试听选区</button>
+      <button class="btn btn-primary btn-sm trim-use" type="button">使用这段音频</button>
+    </div>
+  </div>
+</template>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

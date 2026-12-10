@@ -1,0 +1,17 @@
+.venv/
+models/
+__pycache__/
+*.pyc
+*.log
+check-output/
+*.vocab
+.cloud-settings.json
+.free-offers.json
+.llm-settings.json
+.env
+.workbuddy/
+.vscode/
+.idea/
+.pytest_cache/
+Thumbs.db
+.DS_Store
